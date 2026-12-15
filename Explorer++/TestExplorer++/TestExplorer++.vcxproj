@@ -327,6 +327,7 @@
     <ClCompile Include="TabContextMenuTest.cpp" />
     <ClCompile Include="TabViewTest.cpp" />
     <ClCompile Include="TabViewTestApi.cpp" />
+    <ClCompile Include="TabsOptionsPageTest.cpp" />
     <ClCompile Include="TaskbarTabManagerTest.cpp" />
     <ClCompile Include="TestMenuView.cpp" />
     <ClCompile Include="TestParentView.cpp" />

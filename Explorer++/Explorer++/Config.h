@@ -32,6 +32,20 @@ enum class StartupMode
 	CustomFolders = 3
 };
 
+namespace TabAppearanceDefaults
+{
+
+inline constexpr int SIZE_ADDITION_DIP = 0;
+inline constexpr int MINIMUM_SIZE_ADDITION_DIP = 0;
+inline constexpr int MAXIMUM_SIZE_ADDITION_DIP = 16;
+inline constexpr bool USE_CUSTOM_COLORS = false;
+inline constexpr COLORREF ACTIVE_TAB_BACKGROUND_COLOR = RGB(0, 120, 212);
+inline constexpr COLORREF ACTIVE_TAB_TEXT_COLOR = RGB(255, 255, 255);
+inline constexpr COLORREF INACTIVE_TAB_BACKGROUND_COLOR = RGB(229, 229, 229);
+inline constexpr COLORREF INACTIVE_TAB_TEXT_COLOR = RGB(34, 34, 34);
+
+}
+
 // Holds application-wide configuration options. Options that are specific to a window or tab should
 // instead be stored in their associated class.
 struct Config
@@ -97,6 +111,15 @@ struct Config
 	ValueWrapper<bool> showTabBarAtBottom = false;
 	ValueWrapper<bool> extendTabControl = false;
 	bool openTabsInForeground = false;
+	ValueWrapper<int> tabHeightAdditionDip = TabAppearanceDefaults::SIZE_ADDITION_DIP;
+	ValueWrapper<int> tabSidePaddingAdditionDip = TabAppearanceDefaults::SIZE_ADDITION_DIP;
+	ValueWrapper<bool> useCustomTabColors = TabAppearanceDefaults::USE_CUSTOM_COLORS;
+	ValueWrapper<COLORREF> activeTabBackgroundColor =
+		TabAppearanceDefaults::ACTIVE_TAB_BACKGROUND_COLOR;
+	ValueWrapper<COLORREF> activeTabTextColor = TabAppearanceDefaults::ACTIVE_TAB_TEXT_COLOR;
+	ValueWrapper<COLORREF> inactiveTabBackgroundColor =
+		TabAppearanceDefaults::INACTIVE_TAB_BACKGROUND_COLOR;
+	ValueWrapper<COLORREF> inactiveTabTextColor = TabAppearanceDefaults::INACTIVE_TAB_TEXT_COLOR;
 
 	// Treeview
 	bool checkPinnedToNamespaceTreeProperty = false;

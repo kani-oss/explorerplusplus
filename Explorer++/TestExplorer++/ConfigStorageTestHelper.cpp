@@ -19,6 +19,13 @@ Config BuildReference()
 	config.displayWindowCentreColor = RGB(255, 0, 0);
 	config.displayWindowSurroundColor = RGB(0, 255, 0);
 	config.displayWindowTextColor = RGB(128, 128, 128);
+	config.tabHeightAdditionDip = 16;
+	config.tabSidePaddingAdditionDip = 12;
+	config.useCustomTabColors = true;
+	config.activeTabBackgroundColor = RGB(5, 10, 15);
+	config.activeTabTextColor = RGB(20, 25, 30);
+	config.inactiveTabBackgroundColor = RGB(35, 40, 45);
+	config.inactiveTabTextColor = RGB(50, 55, 60);
 	config.globalFolderSettings.forceSize = true;
 	config.globalFolderSettings.oneClickActivate = true;
 	config.globalFolderSettings.oneClickActivateHoverTime = 40;

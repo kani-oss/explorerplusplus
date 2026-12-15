@@ -12,6 +12,7 @@
 #include "../Helper/XMLSettings.h"
 #include <magic_enum/magic_enum.hpp>
 #include <wil/com.h>
+#include <algorithm>
 #include <format>
 
 namespace
@@ -61,6 +62,32 @@ HRESULT GetTextSetting(IXMLDOMNode *settingsNode, const std::wstring &settingNam
 	outputText = wil::str_raw_ptr(text);
 
 	return hr;
+}
+
+std::optional<long long> MaybeGetValidIntegerSetting(IXMLDOMNode *settingsNode,
+	const std::wstring &settingName)
+{
+	std::wstring text;
+	if (GetTextSetting(settingsNode, settingName, text) != S_OK)
+	{
+		return std::nullopt;
+	}
+
+	try
+	{
+		std::size_t parsedLength;
+		long long value = std::stoll(text, &parsedLength);
+		if (parsedLength != text.size())
+		{
+			return std::nullopt;
+		}
+
+		return value;
+	}
+	catch (const std::exception &)
+	{
+		return std::nullopt;
+	}
 }
 
 template <typename T>
@@ -212,6 +239,7 @@ void LoadFromNode(IXMLDOMNode *settingsNode, Config &config)
 	GetBoolSetting(settingsNode, L"ShowStatusBar", config.showStatusBar);
 	GetBoolSetting(settingsNode, L"ShowTabBarAtBottom", config.showTabBarAtBottom);
 	GetBoolSetting(settingsNode, L"ShowTaskbarThumbnails", config.showTaskbarThumbnails);
+	GetBoolSetting(settingsNode, L"UseCustomTabColors", config.useCustomTabColors);
 	GetBoolSetting(settingsNode, L"ShowToolbar", config.showMainToolbar);
 	GetBoolSetting(settingsNode, L"ShowUserNameTitleBar", config.showUserNameInTitleBar);
 	GetEnumSetting(settingsNode, L"SizeDisplayFormat",
@@ -260,6 +288,33 @@ void LoadFromNode(IXMLDOMNode *settingsNode, Config &config)
 	GetEnumSetting(settingsNode, L"GroupSortDirectionGlobal",
 		config.defaultFolderSettings.groupSortDirection);
 	GetBoolSetting(settingsNode, L"GoUpOnDoubleClick", config.goUpOnDoubleClick);
+
+	if (auto value = MaybeGetValidIntegerSetting(settingsNode, L"TabHeightAdditionDip"))
+	{
+		config.tabHeightAdditionDip = static_cast<int>(
+			std::clamp<long long>(*value, TabAppearanceDefaults::MINIMUM_SIZE_ADDITION_DIP,
+				TabAppearanceDefaults::MAXIMUM_SIZE_ADDITION_DIP));
+	}
+
+	if (auto value = MaybeGetValidIntegerSetting(settingsNode, L"TabSidePaddingAdditionDip"))
+	{
+		config.tabSidePaddingAdditionDip = static_cast<int>(
+			std::clamp<long long>(*value, TabAppearanceDefaults::MINIMUM_SIZE_ADDITION_DIP,
+				TabAppearanceDefaults::MAXIMUM_SIZE_ADDITION_DIP));
+	}
+
+	const auto loadColor = [settingsNode](const std::wstring &name, ValueWrapper<COLORREF> &color)
+	{
+		if (auto value = MaybeGetValidIntegerSetting(settingsNode, name);
+			value && *value >= 0 && *value <= 0xFFFFFF)
+		{
+			color = static_cast<COLORREF>(*value);
+		}
+	};
+	loadColor(L"ActiveTabBackgroundColor", config.activeTabBackgroundColor);
+	loadColor(L"ActiveTabTextColor", config.activeTabTextColor);
+	loadColor(L"InactiveTabBackgroundColor", config.inactiveTabBackgroundColor);
+	loadColor(L"InactiveTabTextColor", config.inactiveTabTextColor);
 
 	if (wil::com_ptr_nothrow<IXMLDOMNode> node;
 		GetSettingNode(settingsNode, MAIN_FONT_NODE_NAME, &node) == S_OK)
@@ -353,6 +408,25 @@ void SaveToNode(IXMLDOMDocument *xmlDocument, IXMLDOMElement *settingsNode, cons
 		L"DoubleClickTabClose", XMLSettings::EncodeBoolValue(config.doubleClickTabClose));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
 		L"ExtendTabControl", XMLSettings::EncodeBoolValue(config.extendTabControl.get()));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"TabHeightAdditionDip", XMLSettings::EncodeIntValue(config.tabHeightAdditionDip.get()));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"TabSidePaddingAdditionDip",
+		XMLSettings::EncodeIntValue(config.tabSidePaddingAdditionDip.get()));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"UseCustomTabColors", XMLSettings::EncodeBoolValue(config.useCustomTabColors.get()));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"ActiveTabBackgroundColor",
+		XMLSettings::EncodeIntValue(static_cast<int>(config.activeTabBackgroundColor.get())));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"ActiveTabTextColor",
+		XMLSettings::EncodeIntValue(static_cast<int>(config.activeTabTextColor.get())));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"InactiveTabBackgroundColor",
+		XMLSettings::EncodeIntValue(static_cast<int>(config.inactiveTabBackgroundColor.get())));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"InactiveTabTextColor",
+		XMLSettings::EncodeIntValue(static_cast<int>(config.inactiveTabTextColor.get())));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME, L"ForceSize",
 		XMLSettings::EncodeBoolValue(config.globalFolderSettings.forceSize));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,

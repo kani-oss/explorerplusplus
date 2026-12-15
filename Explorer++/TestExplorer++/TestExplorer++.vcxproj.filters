@@ -665,6 +665,9 @@
     <ClCompile Include="TabViewTestApi.cpp">
       <Filter>UI\Views\TabView</Filter>
     </ClCompile>
+    <ClCompile Include="TabsOptionsPageTest.cpp">
+      <Filter>Tabs</Filter>
+    </ClCompile>
     <ClCompile Include="TestParentView.cpp">
       <Filter>UI\Views</Filter>
     </ClCompile>

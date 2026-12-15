@@ -29,7 +29,17 @@ RECT TabViewTestApi::GetTabRect(int index) const
 	return m_view->GetTabRect(index);
 }
 
+RECT TabViewTestApi::GetTabRectForPainting(int index) const
+{
+	return m_view->GetTabRectForPainting(index);
+}
+
 TabView::TabContentLayout TabViewTestApi::GetTabContentLayout(int index) const
 {
 	return m_view->GetTabContentLayout(index);
+}
+
+int TabViewTestApi::GetExtraHorizontalPadding() const
+{
+	return m_view->m_extraHorizontalPadding;
 }

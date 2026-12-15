@@ -10,6 +10,7 @@
 #include "ViewBase.h"
 #include "../Helper/SignalWrapper.h"
 #include <boost/core/noncopyable.hpp>
+#include <boost/signals2/connection.hpp>
 #include <wil/resource.h>
 #include <CommCtrl.h>
 #include <memory>
@@ -203,6 +204,11 @@ private:
 	void OnMiddleButtonUp(const POINT &pt, UINT keysDown);
 	void OnRightButtonUp(const POINT &pt, UINT keysDown);
 	void UpdateDpiDependentResources();
+	void UpdateTabPadding();
+	void OnTabSizeUpdated();
+	void OnTabColorsUpdated();
+	void OnThemeUpdated();
+	void UpdateCustomTabColorBrushes();
 	void OnPaint();
 	void Paint(HDC hdc, const RECT &paintRect);
 	void DrawTab(HDC hdc, int index);
@@ -216,13 +222,20 @@ private:
 
 	const ThemeManager *const m_themeManager;
 	const ResourceLoader *const m_resourceLoader;
+	const Config *const m_config;
 	std::vector<std::unique_ptr<TabViewItem>> m_tabs;
 	TabViewDelegate *m_delegate = nullptr;
 	MainFontSetter m_fontSetter;
 	std::unique_ptr<MainFontSetter> m_tooltipFontSetter;
 	wil::unique_himagelist m_closeIconImageList;
+	wil::unique_hbrush m_customActiveTabBackgroundBrush;
+	wil::unique_hbrush m_customInactiveTabBackgroundBrush;
 	int m_closeIconImageIndex;
 	int m_horizontalPadding;
+	int m_extraHorizontalPadding;
+	int m_appliedHeightAddition = 0;
+	UINT m_lastDpi = 0;
+	std::vector<boost::signals2::scoped_connection> m_connections;
 
 	// This will only be set after the left mouse button has gone down on a tab, but before a drag
 	// has been initiated.

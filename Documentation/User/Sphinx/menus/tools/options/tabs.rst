@@ -3,6 +3,27 @@ Tabs
 
 .. image:: /_static/images/nav/options-tabs.png
 
+Tab appearance
+~~~~~~~~~~~~~~
+
+The **Tab size** group changes the dimensions of every tab:
+
+- **Additional height** adds 0 to 16 DIP to the tab height.
+- **Side padding** adds 0 to 16 DIP to each horizontal side of a tab.
+
+The **Tab colors** group sets the background and text colors of the
+active and inactive tabs. The initial custom colors are:
+
+- Active background: ``#0078D4``; active text: ``#FFFFFF``.
+- Inactive background: ``#E5E5E5``; inactive text: ``#222222``.
+
+Custom colors are shared by light and dark themes. When **Use custom
+tab colors** is off (the default), the existing theme colors are used,
+so the initial appearance is unchanged. Changes take effect immediately
+when **Apply** or **OK** is selected; restarting Explorer++ is not
+required. **Restore tab appearance defaults** resets only these tab
+appearance settings.
+
 Open new tabs next to the current one
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

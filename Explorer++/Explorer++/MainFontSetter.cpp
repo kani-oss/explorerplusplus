@@ -25,6 +25,11 @@ MainFontSetter::MainFontSetter(HWND hwnd, const Config *config,
 
 MainFontSetter::~MainFontSetter() = default;
 
+void MainFontSetter::RefreshFont()
+{
+	SendMessage(m_hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(m_font.get()), TRUE);
+}
+
 void MainFontSetter::SubclassWindowForDpiChanges()
 {
 	m_windowSubclasses.push_back(

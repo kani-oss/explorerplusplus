@@ -17,7 +17,9 @@ public:
 	void SetHotItemDetails(int index, TabPart part);
 	void ClearHotItemDetails();
 	RECT GetTabRect(int index) const;
+	RECT GetTabRectForPainting(int index) const;
 	TabView::TabContentLayout GetTabContentLayout(int index) const;
+	int GetExtraHorizontalPadding() const;
 
 private:
 	TabView *const m_view;

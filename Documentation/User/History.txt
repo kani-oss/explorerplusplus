@@ -26,6 +26,7 @@ New features:
   adding folders to the associated list. When Explorer++ starts,
   each of the folders that have been added will be opened.
 - Close buttons are now shown on each tab.
+- Tab height, side padding, and tab colors can be customized.
 - The way in which command line paths are handled has been
   updated. The change means that relative paths like ".." should
   now be correctly handled and a wider range of paths should be

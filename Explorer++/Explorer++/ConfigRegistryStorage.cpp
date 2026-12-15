@@ -10,6 +10,7 @@
 #include "Storage.h"
 #include "../Helper/RegistrySettings.h"
 #include <wil/registry.h>
+#include <algorithm>
 
 namespace
 {
@@ -70,6 +71,41 @@ void LoadFromKey(HKEY settingsKey, Config &config)
 		config.showTabBarAtBottom);
 	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"ExtendTabControl",
 		config.extendTabControl);
+	RegistrySettings::ReadDword(settingsKey, L"TabHeightAdditionDip",
+		[&config](DWORD value)
+		{
+			config.tabHeightAdditionDip = static_cast<int>(
+				std::min<DWORD>(value, TabAppearanceDefaults::MAXIMUM_SIZE_ADDITION_DIP));
+		});
+	RegistrySettings::ReadDword(settingsKey, L"TabSidePaddingAdditionDip",
+		[&config](DWORD value)
+		{
+			config.tabSidePaddingAdditionDip = static_cast<int>(
+				std::min<DWORD>(value, TabAppearanceDefaults::MAXIMUM_SIZE_ADDITION_DIP));
+		});
+	RegistrySettings::ReadDword(settingsKey, L"UseCustomTabColors",
+		[&config](DWORD value)
+		{
+			if (value <= 1)
+			{
+				config.useCustomTabColors = value != 0;
+			}
+		});
+	const auto loadColor = [settingsKey](const wchar_t *name, ValueWrapper<COLORREF> &color)
+	{
+		RegistrySettings::ReadDword(settingsKey, name,
+			[&color](DWORD value)
+			{
+				if (value <= 0xFFFFFF)
+				{
+					color = static_cast<COLORREF>(value);
+				}
+			});
+	};
+	loadColor(L"ActiveTabBackgroundColor", config.activeTabBackgroundColor);
+	loadColor(L"ActiveTabTextColor", config.activeTabTextColor);
+	loadColor(L"InactiveTabBackgroundColor", config.inactiveTabBackgroundColor);
+	loadColor(L"InactiveTabTextColor", config.inactiveTabTextColor);
 	RegistrySettings::ReadEnumValue(settingsKey, L"StartupMode", config.startupMode);
 	RegistrySettings::ReadEnumValue(settingsKey, L"InfoTipType", config.infoTipType);
 	RegistrySettings::ReadEnumValue(settingsKey, L"SizeDisplayFormat",
@@ -263,6 +299,20 @@ void SaveToKey(HKEY settingsKey, const Config &config)
 	RegistrySettings::SaveDword(settingsKey, L"TreeViewDelayEnabled", config.treeViewDelayEnabled);
 	RegistrySettings::SaveDword(settingsKey, L"LockToolbars", config.lockToolbars.get());
 	RegistrySettings::SaveDword(settingsKey, L"ExtendTabControl", config.extendTabControl.get());
+	RegistrySettings::SaveDword(settingsKey, L"TabHeightAdditionDip",
+		static_cast<DWORD>(config.tabHeightAdditionDip.get()));
+	RegistrySettings::SaveDword(settingsKey, L"TabSidePaddingAdditionDip",
+		static_cast<DWORD>(config.tabSidePaddingAdditionDip.get()));
+	RegistrySettings::SaveDword(settingsKey, L"UseCustomTabColors",
+		config.useCustomTabColors.get());
+	RegistrySettings::SaveDword(settingsKey, L"ActiveTabBackgroundColor",
+		config.activeTabBackgroundColor.get());
+	RegistrySettings::SaveDword(settingsKey, L"ActiveTabTextColor",
+		config.activeTabTextColor.get());
+	RegistrySettings::SaveDword(settingsKey, L"InactiveTabBackgroundColor",
+		config.inactiveTabBackgroundColor.get());
+	RegistrySettings::SaveDword(settingsKey, L"InactiveTabTextColor",
+		config.inactiveTabTextColor.get());
 	RegistrySettings::SaveDword(settingsKey, L"UseFullRowSelect", config.useFullRowSelect.get());
 	RegistrySettings::SaveDword(settingsKey, L"ShowFilePreviews", config.showFilePreviews);
 	RegistrySettings::SaveDword(settingsKey, L"ReplaceExplorerMode",

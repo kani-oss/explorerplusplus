@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "TabView.h"
+#include "Config.h"
 #include "Icon.h"
 #include "MainResource.h"
 #include "ResourceLoader.h"
@@ -92,8 +93,26 @@ TabView::TabView(ViewBase *parent, DWORD style, const ThemeManager *themeManager
 	ViewBase(CreateTabControl(parent->GetHWND(), style)),
 	m_themeManager(themeManager),
 	m_resourceLoader(resourceLoader),
+	m_config(config),
 	m_fontSetter(GetHWND(), config, GetDefaultSystemFontForDefaultDpi())
 {
+	UpdateCustomTabColorBrushes();
+	m_connections.push_back(
+		m_config->tabHeightAdditionDip.addObserver([this](int) { OnTabSizeUpdated(); }));
+	m_connections.push_back(
+		m_config->tabSidePaddingAdditionDip.addObserver([this](int) { OnTabSizeUpdated(); }));
+	m_connections.push_back(
+		m_config->useCustomTabColors.addObserver([this](bool) { OnTabColorsUpdated(); }));
+	m_connections.push_back(
+		m_config->activeTabBackgroundColor.addObserver([this](COLORREF) { OnTabColorsUpdated(); }));
+	m_connections.push_back(
+		m_config->activeTabTextColor.addObserver([this](COLORREF) { OnTabColorsUpdated(); }));
+	m_connections.push_back(m_config->inactiveTabBackgroundColor.addObserver(
+		[this](COLORREF) { OnTabColorsUpdated(); }));
+	m_connections.push_back(
+		m_config->inactiveTabTextColor.addObserver([this](COLORREF) { OnTabColorsUpdated(); }));
+	m_connections.push_back(m_config->theme.addObserver([this](Theme) { OnThemeUpdated(); }));
+
 	auto tooltipControl = TabCtrl_GetToolTips(GetHWND());
 
 	if (tooltipControl)
@@ -133,6 +152,7 @@ int TabView::AddTab(std::unique_ptr<TabViewItem> tabItem, int index)
 
 	tabItem->SetParent(this);
 	m_tabs.push_back(std::move(tabItem));
+	UpdateTabPadding();
 
 	return insertedIndex;
 }
@@ -713,6 +733,11 @@ void TabView::UpdateDpiDependentResources()
 {
 	auto &dpiCompat = DpiCompatibility::GetInstance();
 	UINT dpi = dpiCompat.GetDpiForWindow(GetHWND());
+	if (m_lastDpi != 0 && m_lastDpi != dpi)
+	{
+		m_appliedHeightAddition = MulDiv(m_appliedHeightAddition, dpi, m_lastDpi);
+	}
+	m_lastDpi = dpi;
 	int iconWidth = dpiCompat.GetSystemMetricsForDpi(SM_CXSMICON, dpi);
 	int iconHeight = dpiCompat.GetSystemMetricsForDpi(SM_CYSMICON, dpi);
 	m_closeIconImageList.reset(
@@ -726,9 +751,21 @@ void TabView::UpdateDpiDependentResources()
 
 	m_horizontalPadding = dpiCompat.GetSystemMetricsForDpi(SM_CXEDGE, dpi) * 3;
 	DCHECK_NE(m_horizontalPadding, 0);
+	UpdateTabPadding();
+}
+
+void TabView::UpdateTabPadding()
+{
+	auto &dpiCompat = DpiCompatibility::GetInstance();
+	UINT dpi = dpiCompat.GetDpiForWindow(GetHWND());
+	int iconWidth = dpiCompat.GetSystemMetricsForDpi(SM_CXSMICON, dpi);
 
 	int verticalPadding = dpiCompat.GetSystemMetricsForDpi(SM_CYEDGE, dpi) * 3 / 2;
 	DCHECK_NE(verticalPadding, 0);
+	int heightAddition = dpiCompat.ScaleValue(GetHWND(), m_config->tabHeightAdditionDip.get());
+
+	m_extraHorizontalPadding =
+		dpiCompat.ScaleValue(GetHWND(), m_config->tabSidePaddingAdditionDip.get());
 
 	// It's assumed that the control will apply the padding 3 times:
 	//
@@ -738,12 +775,40 @@ void TabView::UpdateDpiDependentResources()
 	//
 	// padding | icon | padding | text | padding | close button | padding
 	//
-	// So, 4 * padding + close button width will be represented by the 3 * padding that the control
-	// actually uses.
+	// The custom layout adds extra padding at the left and right edges. So, 4 * padding + close
+	// button width + 2 * extra outer padding will be represented by the 3 * padding that the
+	// control actually uses.
 	//
 	// Note that the result is round up as per https://stackoverflow.com/a/2745086.
-	int finalHorizontalPadding = (4 * m_horizontalPadding + iconWidth + 2) / 3;
+	int finalHorizontalPadding =
+		(4 * m_horizontalPadding + iconWidth + 2 + 2 * m_extraHorizontalPadding) / 3;
 	TabCtrl_SetPadding(GetHWND(), finalHorizontalPadding, verticalPadding);
+
+	if (TabCtrl_GetItemCount(GetHWND()) > 0)
+	{
+		RECT itemRect;
+		BOOL hasItemRect = TabCtrl_GetItemRect(GetHWND(), 0, &itemRect);
+		CHECK(hasItemRect);
+		int currentItemHeight = GetRectHeight(&itemRect);
+		int baseItemHeight = currentItemHeight - m_appliedHeightAddition;
+		int updatedItemHeight = baseItemHeight + heightAddition;
+		SendMessage(GetHWND(), TCM_SETITEMSIZE, 0, MAKELPARAM(0, updatedItemHeight));
+		m_appliedHeightAddition = heightAddition;
+	}
+	// A zero item width restores the control's variable-width mode, but existing items can retain
+	// cached widths. Reapply their unchanged text after the padding and height updates. The tab
+	// control may have adjusted image indexes after an image was removed, so don't overwrite them
+	// with the indexes cached by the tab items.
+	m_fontSetter.RefreshFont();
+	for (int i = 0; i < GetNumTabs(); i++)
+	{
+		auto text = m_tabs[i]->GetText();
+		TCITEM item = {};
+		item.mask = TCIF_TEXT;
+		item.pszText = text.data();
+		BOOL set = TabCtrl_SetItem(GetHWND(), i, &item);
+		CHECK(set);
+	}
 }
 
 void TabView::OnPaint()
@@ -841,9 +906,13 @@ void TabView::DrawTab(HDC hdc, int index)
 
 	auto *colorProvider = m_themeManager->GetCurrentColorProvider();
 
-	auto backgroundBrush = isSelected ? colorProvider->GetSelectedItemBackgroundBrush()
-		: isHot                       ? colorProvider->GetHotItemBackgroundBrush()
-									  : colorProvider->GetTabBackgroundBrush();
+	bool useCustomColors = m_config->useCustomTabColors.get();
+	auto backgroundBrush = isSelected
+		? (useCustomColors ? m_customActiveTabBackgroundBrush.get()
+						   : colorProvider->GetSelectedItemBackgroundBrush())
+		: isHot ? colorProvider->GetHotItemBackgroundBrush()
+				: (useCustomColors ? m_customInactiveTabBackgroundBrush.get()
+								   : colorProvider->GetTabBackgroundBrush());
 	int res = FillRect(hdc, &backgroundRect, backgroundBrush);
 	DCHECK_NE(res, 0);
 
@@ -893,8 +962,12 @@ void TabView::DrawTab(HDC hdc, int index)
 		DCHECK(drawRes);
 	}
 
-	auto colorRes = SetTextColor(hdc,
-		isSelected ? colorProvider->GetTextColor() : colorProvider->GetBackgroundTextColor());
+	COLORREF textColor = isSelected
+		? (useCustomColors ? m_config->activeTabTextColor.get() : colorProvider->GetTextColor())
+		: isHot ? colorProvider->GetBackgroundTextColor()
+				: (useCustomColors ? m_config->inactiveTabTextColor.get()
+								   : colorProvider->GetBackgroundTextColor());
+	auto colorRes = SetTextColor(hdc, textColor);
 	DCHECK_NE(colorRes, CLR_INVALID);
 
 	auto text = TabHelper::GetItemText(GetHWND(), index);
@@ -919,7 +992,7 @@ void TabView::DrawTab(HDC hdc, int index)
 TabView::TabContentLayout TabView::GetTabContentLayout(int index) const
 {
 	auto itemRect = GetTabRectForPainting(index);
-	InflateRect(&itemRect, -m_horizontalPadding, 0);
+	InflateRect(&itemRect, -(m_horizontalPadding + m_extraHorizontalPadding), 0);
 
 	HorizontalLayout row(itemRect);
 	TabContentLayout layout = {};
@@ -967,6 +1040,34 @@ RECT TabView::GetTabRectForPainting(int index) const
 	}
 
 	return itemRect;
+}
+
+void TabView::OnTabSizeUpdated()
+{
+	UpdateTabPadding();
+	sizeUpdatedSignal.m_signal();
+}
+
+void TabView::OnTabColorsUpdated()
+{
+	UpdateCustomTabColorBrushes();
+	InvalidateRect(GetHWND(), nullptr, false);
+}
+
+void TabView::OnThemeUpdated()
+{
+	InvalidateRect(GetHWND(), nullptr, false);
+}
+
+void TabView::UpdateCustomTabColorBrushes()
+{
+	m_customActiveTabBackgroundBrush.reset(
+		CreateSolidBrush(m_config->activeTabBackgroundColor.get()));
+	CHECK(m_customActiveTabBackgroundBrush);
+
+	m_customInactiveTabBackgroundBrush.reset(
+		CreateSolidBrush(m_config->inactiveTabBackgroundColor.get()));
+	CHECK(m_customInactiveTabBackgroundBrush);
 }
 
 void TabView::OnGetDispInfo(NMTTDISPINFO *dispInfo)
@@ -1057,5 +1158,6 @@ std::optional<TabView::ScrollDirection> TabView::MaybeGetScrollDirectionForDrag(
 
 void TabView::OnFontUpdated()
 {
+	UpdateTabPadding();
 	sizeUpdatedSignal.m_signal();
 }

@@ -6,6 +6,7 @@
 #include "TabView.h"
 #include "Config.h"
 #include "ControlTestHelper.h"
+#include "CustomFont.h"
 #include "DarkModeManagerFake.h"
 #include "ImageTestHelper.h"
 #include "TabViewTestApi.h"
@@ -13,10 +14,12 @@
 #include "ThemeManager.h"
 #include "Win32ResourceLoader.h"
 #include "../Helper/D2DHelper.h"
+#include "../Helper/DpiCompatibility.h"
 #include "../Helper/ImageHelper.h"
 #include <gtest/gtest.h>
 #include <wil/resource.h>
 #include <CommCtrl.h>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -131,6 +134,366 @@ TEST_F(TabViewTest, AddTab)
 	std::vector<std::wstring> tabTitles = GetTabTitles();
 	auto rawTabItems = AddTabs(tabTitles);
 	VerifyTabs(rawTabItems);
+}
+
+TEST_F(TabViewTest, TabPaddingChangesUpdateVariableTabRectsInBothDirections)
+{
+	wil::unique_himagelist imageList(ImageList_Create(16, 16, ILC_COLOR32, 1, 0));
+	ASSERT_TRUE(imageList);
+	ASSERT_NE(ImageList_AddIcon(imageList.get(), LoadIcon(nullptr, IDI_APPLICATION)), -1);
+	m_view.SetImageList(imageList.get());
+	m_view.AddTab(std::make_unique<TestTabViewItem>(L"Short", 0), 0);
+	m_view.AddTab(std::make_unique<TestTabViewItem>(L"A longer tab title", 0), 1);
+	m_view.SelectTabAtIndex(0);
+	ResizeWindowToFitTabs();
+	auto layoutConnection = m_view.sizeUpdatedSignal.AddObserver(
+		[this]()
+		{
+			RECT displayRect = {};
+			TabCtrl_AdjustRect(m_view.GetHWND(), true, &displayRect);
+			RECT clientRect;
+			GetClientRect(m_view.GetHWND(), &clientRect);
+			SetWindowPos(m_view.GetHWND(), nullptr, 0, 0, clientRect.right,
+				std::abs(displayRect.top), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		});
+
+	auto getFirstTabRect = [this]()
+	{
+		auto rect = m_testApi.GetTabRect(0);
+		return rect;
+	};
+	auto getWidth = [](const RECT &rect)
+	{
+		return rect.right - rect.left;
+	};
+	auto getHeight = [](const RECT &rect)
+	{
+		return rect.bottom - rect.top;
+	};
+	auto getTextWidth = [this, &getWidth]()
+	{
+		return getWidth(m_testApi.GetTabContentLayout(0).text);
+	};
+	auto getTabBarHeight = [this]()
+	{
+		RECT displayRect = {};
+		TabCtrl_AdjustRect(m_view.GetHWND(), true, &displayRect);
+		return std::abs(displayRect.top);
+	};
+	auto getGeometry = [this](int index)
+	{
+		auto layout = m_testApi.GetTabContentLayout(index);
+		return std::array<RECT, 5>{ m_testApi.GetTabRect(index),
+			m_testApi.GetTabRectForPainting(index), layout.icon, layout.text, layout.closeButton };
+	};
+	auto captureBitmap = [this]()
+	{
+		RECT clientRect;
+		BOOL res = GetClientRect(m_view.GetHWND(), &clientRect);
+		CHECK(res);
+
+		wil::com_ptr_nothrow<IWICBitmapSource> bitmap;
+		HRESULT hr = D2DHelper::DrawToBitmap(
+			clientRect.right, clientRect.bottom, D2DHelper::GdiUsage::WillUse,
+			[this, &clientRect](ID2D1RenderTarget *renderTarget)
+			{
+				return D2DHelper::DrawWithGdiInterop(renderTarget, D2D1_DC_INITIALIZE_MODE_CLEAR,
+					[this, &clientRect](HDC hdc)
+					{
+						m_testApi.Paint(hdc, clientRect);
+						return S_OK;
+					});
+			},
+			bitmap);
+		CHECK(SUCCEEDED(hr));
+		return bitmap;
+	};
+	auto expectGeometryEqual =
+		[](const std::array<RECT, 5> &actual, const std::array<RECT, 5> &expected)
+	{
+		for (size_t i = 0; i < actual.size(); i++)
+		{
+			EXPECT_EQ(actual[i].left, expected[i].left) << "rectangle " << i;
+			EXPECT_EQ(actual[i].top, expected[i].top) << "rectangle " << i;
+			EXPECT_EQ(actual[i].right, expected[i].right) << "rectangle " << i;
+			EXPECT_EQ(actual[i].bottom, expected[i].bottom) << "rectangle " << i;
+		}
+	};
+
+	const RECT initialRect = getFirstTabRect();
+	const auto initialGeometry = getGeometry(0);
+	const auto initialSecondGeometry = getGeometry(1);
+	auto initialBitmap = captureBitmap();
+	const int initialExtraPadding = m_testApi.GetExtraHorizontalPadding();
+	const int initialTabBarHeight = getTabBarHeight();
+	const int initialTextWidth = getTextWidth();
+	const int secondTabWidth = getWidth(m_testApi.GetTabRect(1));
+	m_config.tabHeightAdditionDip = 8;
+	const RECT height8Rect = getFirstTabRect();
+	const int height8TabBarHeight = getTabBarHeight();
+	m_config.tabHeightAdditionDip = 0;
+	const RECT restoredHeightRect = getFirstTabRect();
+	const int restoredTabBarHeight = getTabBarHeight();
+
+	const int initialWidth = getWidth(initialRect);
+	m_config.tabSidePaddingAdditionDip = 8;
+	const RECT padding8Rect = getFirstTabRect();
+	m_config.tabSidePaddingAdditionDip = 0;
+	const RECT restoredPaddingRect = getFirstTabRect();
+	const auto restoredPaddingGeometry = getGeometry(0);
+	const int restoredPaddingExtra = m_testApi.GetExtraHorizontalPadding();
+
+	m_config.tabSidePaddingAdditionDip = 8;
+	const RECT padding8AgainRect = getFirstTabRect();
+	const auto padding8Geometry = getGeometry(0);
+	m_config.tabSidePaddingAdditionDip = 16;
+	const RECT padding16Rect = getFirstTabRect();
+	m_config.tabSidePaddingAdditionDip = 8;
+	const RECT restoredPadding8Rect = getFirstTabRect();
+	const auto restoredPadding8Geometry = getGeometry(0);
+	m_config.tabSidePaddingAdditionDip = 0;
+	const auto restoredFrom8Geometry = getGeometry(0);
+
+	m_config.tabSidePaddingAdditionDip = 16;
+	m_config.tabHeightAdditionDip = 16;
+	const RECT combined16Rect = getFirstTabRect();
+	const int combined16TabBarHeight = getTabBarHeight();
+	const int combined16TextWidth = getTextWidth();
+	const int combined16SecondTabWidth = getWidth(m_testApi.GetTabRect(1));
+	m_config.tabSidePaddingAdditionDip = 0;
+	m_config.tabHeightAdditionDip = 0;
+	const RECT restoredCombinedRect = getFirstTabRect();
+	const auto restoredCombinedGeometry = getGeometry(0);
+	const int restoredCombinedTabBarHeight = getTabBarHeight();
+
+	m_config.tabSidePaddingAdditionDip = 16;
+	m_config.tabSidePaddingAdditionDip = 16;
+	m_config.tabSidePaddingAdditionDip = 8;
+	m_config.tabSidePaddingAdditionDip = 0;
+	const auto restoredFromDescendingGeometry = getGeometry(0);
+
+	m_config.tabSidePaddingAdditionDip = 16;
+	m_config.tabSidePaddingAdditionDip = 0;
+	const auto restoredFrom32Geometry = getGeometry(0);
+	const auto restoredFrom32SecondGeometry = getGeometry(1);
+	auto restoredFrom32Bitmap = captureBitmap();
+	m_view.SelectTabAtIndex(1);
+	const auto selectedSecondInitialGeometry = getGeometry(1);
+	m_config.tabSidePaddingAdditionDip = 16;
+	m_config.tabSidePaddingAdditionDip = 0;
+	const auto selectedSecondRestoredGeometry = getGeometry(1);
+	m_view.SelectTabAtIndex(0);
+
+	m_config.tabHeightAdditionDip = 0;
+	m_config.tabSidePaddingAdditionDip = 0;
+	const RECT repeatedApplyRect = getFirstTabRect();
+	const auto repeatedApplyGeometry = getGeometry(0);
+
+	m_config.mainFont = CustomFont(L"Segoe UI", 11);
+	const auto customFontInitialGeometry = getGeometry(0);
+	m_config.tabSidePaddingAdditionDip = 16;
+	m_config.tabSidePaddingAdditionDip = 0;
+	const auto customFontRestoredGeometry = getGeometry(0);
+	m_config.mainFont = std::nullopt;
+	const auto defaultFontRestoredGeometry = getGeometry(0);
+
+	EXPECT_GT(getHeight(height8Rect), getHeight(initialRect));
+	EXPECT_GT(height8TabBarHeight, initialTabBarHeight);
+	EXPECT_EQ(getHeight(restoredHeightRect), getHeight(initialRect));
+	EXPECT_EQ(restoredTabBarHeight, initialTabBarHeight);
+	EXPECT_GT(getWidth(padding8Rect), initialWidth);
+	EXPECT_EQ(getWidth(restoredPaddingRect), initialWidth);
+	expectGeometryEqual(restoredPaddingGeometry, initialGeometry);
+	EXPECT_EQ(restoredPaddingExtra, initialExtraPadding);
+	EXPECT_GT(getWidth(padding16Rect), getWidth(padding8AgainRect));
+	EXPECT_EQ(getWidth(restoredPadding8Rect), getWidth(padding8AgainRect));
+	expectGeometryEqual(restoredPadding8Geometry, padding8Geometry);
+	expectGeometryEqual(restoredFrom8Geometry, initialGeometry);
+	EXPECT_GT(getWidth(combined16Rect), initialWidth);
+	EXPECT_GT(getHeight(combined16Rect), getHeight(initialRect));
+	EXPECT_GE(combined16TextWidth, initialTextWidth - 2);
+	EXPECT_GT(combined16SecondTabWidth, getWidth(combined16Rect));
+	EXPECT_GT(secondTabWidth, initialWidth);
+	EXPECT_GT(combined16TabBarHeight, initialTabBarHeight);
+	EXPECT_EQ(getWidth(restoredCombinedRect), initialWidth);
+	EXPECT_EQ(getHeight(restoredCombinedRect), getHeight(initialRect));
+	EXPECT_EQ(restoredCombinedTabBarHeight, initialTabBarHeight);
+	EXPECT_TRUE(AreBitmapsEquivalent(restoredFrom32Bitmap.get(), initialBitmap.get()));
+	expectGeometryEqual(restoredCombinedGeometry, initialGeometry);
+	expectGeometryEqual(restoredFromDescendingGeometry, initialGeometry);
+	expectGeometryEqual(restoredFrom32Geometry, initialGeometry);
+	expectGeometryEqual(restoredFrom32SecondGeometry, initialSecondGeometry);
+	expectGeometryEqual(selectedSecondRestoredGeometry, selectedSecondInitialGeometry);
+	EXPECT_EQ(getWidth(repeatedApplyRect), initialWidth);
+	EXPECT_EQ(getHeight(repeatedApplyRect), getHeight(initialRect));
+	expectGeometryEqual(repeatedApplyGeometry, initialGeometry);
+	expectGeometryEqual(customFontRestoredGeometry, customFontInitialGeometry);
+	expectGeometryEqual(defaultFontRestoredGeometry, initialGeometry);
+	layoutConnection.disconnect();
+}
+
+TEST_F(TabViewTest, TabSizeUpdatePreservesAdjustedImageIndexes)
+{
+	wil::unique_himagelist imageList(ImageList_Create(16, 16, ILC_COLOR32, 3, 0));
+	ASSERT_TRUE(imageList);
+	ASSERT_NE(ImageList_AddIcon(imageList.get(), LoadIcon(nullptr, IDI_APPLICATION)), -1);
+	ASSERT_NE(ImageList_AddIcon(imageList.get(), LoadIcon(nullptr, IDI_QUESTION)), -1);
+	ASSERT_NE(ImageList_AddIcon(imageList.get(), LoadIcon(nullptr, IDI_WARNING)), -1);
+	m_view.SetImageList(imageList.get());
+
+	constexpr int numTabs = 8;
+	for (int i = 0; i < numTabs; i++)
+	{
+		auto title = L"Long directory name for tab " + std::to_wstring(i);
+		m_view.AddTab(std::make_unique<TestTabViewItem>(title, i % 3), i);
+	}
+
+	MoveWindow(m_view.GetHWND(), 0, 0, 140, 60, TRUE);
+	TabCtrl_SetCurSel(m_view.GetHWND(), numTabs - 1);
+
+	// Removing an image through the tab control adjusts the image indexes it stores. The test items
+	// intentionally retain their original indexes, matching TabBarItem's cached icon index.
+	TabCtrl_RemoveImage(m_view.GetHWND(), 0);
+	ASSERT_EQ(ImageList_GetImageCount(imageList.get()), 2);
+
+	RECT firstTabRect = m_testApi.GetTabRect(0);
+	ASSERT_LT(firstTabRect.left, 0);
+
+	for (int i = 0; i < numTabs; i++)
+	{
+		TCITEM item = {};
+		item.mask = TCIF_IMAGE;
+		ASSERT_TRUE(TabCtrl_GetItem(m_view.GetHWND(), i, &item));
+		EXPECT_EQ(item.iImage, (i % 3) - 1);
+	}
+
+	auto hdc = wil::GetDC(m_view.GetHWND());
+	ASSERT_TRUE(hdc);
+	auto verifyImageIndexesAndDraw = [&]()
+	{
+		for (int i = 0; i < numTabs; i++)
+		{
+			TCITEM item = {};
+			item.mask = TCIF_IMAGE;
+			ASSERT_TRUE(TabCtrl_GetItem(m_view.GetHWND(), i, &item));
+			if (item.iImage == -1)
+			{
+				continue;
+			}
+
+			ASSERT_GE(item.iImage, 0);
+			ASSERT_LT(item.iImage, ImageList_GetImageCount(imageList.get()));
+
+			auto layout = m_testApi.GetTabContentLayout(i);
+			EXPECT_TRUE(ImageList_Draw(imageList.get(), item.iImage, hdc.get(), layout.icon.left,
+				layout.icon.top, ILD_NORMAL));
+		}
+	};
+
+	verifyImageIndexesAndDraw();
+	m_config.tabHeightAdditionDip = 8;
+	verifyImageIndexesAndDraw();
+	m_config.tabSidePaddingAdditionDip = 8;
+	verifyImageIndexesAndDraw();
+	m_config.tabHeightAdditionDip = 16;
+	verifyImageIndexesAndDraw();
+	m_config.tabHeightAdditionDip = 8;
+	verifyImageIndexesAndDraw();
+	m_config.tabSidePaddingAdditionDip = 0;
+	verifyImageIndexesAndDraw();
+	m_config.tabHeightAdditionDip = 0;
+	verifyImageIndexesAndDraw();
+}
+
+TEST_F(TabViewTest, HorizontalPaddingResetAfterOverflowRestoresTabWidths)
+{
+	wil::unique_himagelist imageList(ImageList_Create(16, 16, ILC_COLOR32, 1, 0));
+	ASSERT_TRUE(imageList);
+	ASSERT_NE(ImageList_AddIcon(imageList.get(), LoadIcon(nullptr, IDI_APPLICATION)), -1);
+	m_view.SetImageList(imageList.get());
+	m_view.AddTab(std::make_unique<TestTabViewItem>(L"Short", 0), 0);
+	m_view.AddTab(std::make_unique<TestTabViewItem>(L"A longer tab title", 0), 1);
+	m_view.SelectTabAtIndex(0);
+	ResizeWindowToFitTabs();
+	auto layoutConnection = m_view.sizeUpdatedSignal.AddObserver(
+		[this]()
+		{
+			RECT displayRect = {};
+			TabCtrl_AdjustRect(m_view.GetHWND(), true, &displayRect);
+			RECT clientRect;
+			GetClientRect(m_view.GetHWND(), &clientRect);
+			SetWindowPos(m_view.GetHWND(), nullptr, 0, 0, clientRect.right,
+				std::abs(displayRect.top), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		});
+
+	auto firstTabRect = [this]()
+	{
+		return m_testApi.GetTabRect(0);
+	};
+	RECT initialRect = firstTabRect();
+	m_config.tabSidePaddingAdditionDip = 16;
+	m_config.tabSidePaddingAdditionDip = 0;
+	RECT restoredRect = firstTabRect();
+
+	EXPECT_EQ(restoredRect.left, initialRect.left);
+	EXPECT_EQ(restoredRect.right, initialRect.right);
+	EXPECT_EQ(m_testApi.GetTabRect(1).left, initialRect.right);
+	layoutConnection.disconnect();
+}
+
+TEST_F(TabViewTest, CombinedTabSizeResetAfterOverflowRestoresTabWidths)
+{
+	wil::unique_himagelist imageList(ImageList_Create(16, 16, ILC_COLOR32, 1, 0));
+	ASSERT_TRUE(imageList);
+	ASSERT_NE(ImageList_AddIcon(imageList.get(), LoadIcon(nullptr, IDI_APPLICATION)), -1);
+	m_view.SetImageList(imageList.get());
+	m_view.AddTab(std::make_unique<TestTabViewItem>(L"Short", 0), 0);
+	m_view.AddTab(std::make_unique<TestTabViewItem>(L"A longer tab title", 0), 1);
+	m_view.SelectTabAtIndex(0);
+	ResizeWindowToFitTabs();
+	int layoutUpdateCount = 0;
+	auto layoutConnection = m_view.sizeUpdatedSignal.AddObserver(
+		[this, &layoutUpdateCount]()
+		{
+			layoutUpdateCount++;
+			RECT displayRect = {};
+			TabCtrl_AdjustRect(m_view.GetHWND(), true, &displayRect);
+			RECT clientRect;
+			GetClientRect(m_view.GetHWND(), &clientRect);
+			SetWindowPos(m_view.GetHWND(), nullptr, 0, 0, clientRect.right,
+				std::abs(displayRect.top), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		});
+
+	auto firstTabRect = [this]()
+	{
+		return m_testApi.GetTabRect(0);
+	};
+	RECT initialRect = firstTabRect();
+	m_config.tabHeightAdditionDip = 16;
+	RECT height16Rect = firstTabRect();
+	m_config.tabHeightAdditionDip = 0;
+	RECT heightRestoredRect = firstTabRect();
+	m_config.tabSidePaddingAdditionDip = 16;
+	RECT padding16Rect = firstTabRect();
+	m_config.tabSidePaddingAdditionDip = 0;
+	RECT paddingRestoredRect = firstTabRect();
+	m_config.tabSidePaddingAdditionDip = 16;
+	m_config.tabHeightAdditionDip = 16;
+	m_config.tabSidePaddingAdditionDip = 0;
+	m_config.tabHeightAdditionDip = 0;
+	RECT restoredRect = firstTabRect();
+
+	EXPECT_EQ(restoredRect.left, initialRect.left);
+	EXPECT_EQ(restoredRect.right, initialRect.right);
+	EXPECT_EQ(heightRestoredRect.right, initialRect.right);
+	EXPECT_EQ(paddingRestoredRect.right, initialRect.right);
+	EXPECT_GT(height16Rect.bottom - height16Rect.top, initialRect.bottom - initialRect.top);
+	EXPECT_EQ(height16Rect.bottom - height16Rect.top - (initialRect.bottom - initialRect.top),
+		DpiCompatibility::GetInstance().ScaleValue(m_view.GetHWND(), 16));
+	EXPECT_GT(padding16Rect.right, initialRect.right);
+	EXPECT_EQ(m_testApi.GetTabRect(1).left, initialRect.right);
+	EXPECT_EQ(layoutUpdateCount, 8);
+	layoutConnection.disconnect();
 }
 
 TEST_F(TabViewTest, RemoveTab)

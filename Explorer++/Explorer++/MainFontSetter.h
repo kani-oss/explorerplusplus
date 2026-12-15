@@ -21,6 +21,10 @@ public:
 		std::optional<LOGFONT> defaultFontAt96Dpi = std::nullopt);
 	~MainFontSetter();
 
+	// Reapplies the current font without notifying observers. This lets controls that derive their
+	// item metrics from WM_SETFONT recalculate those metrics after other layout properties change.
+	void RefreshFont();
+
 	// Signals
 	SignalWrapper<MainFontSetter, void()> fontUpdatedSignal;
 
